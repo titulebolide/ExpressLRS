@@ -7,6 +7,7 @@
 #include "telemetry.h"
 #include "baro_spl06.h"
 #include "baro_bmp280.h"
+#include "baro_ms5611.h"
 //#include "baro_bmp085.h"
 
 #define BARO_STARTUP_INTERVAL       100
@@ -36,6 +37,12 @@ static bool Baro_Detect()
         {
             DBGLN("Detected baro: BMP280");
             baro = new BMP280();
+            return true;
+        }
+        if (MS5611::detect())
+        {
+            DBGLN("Detected baro: MS5611");
+            baro = new MS5611();
             return true;
         }
         // Untested
