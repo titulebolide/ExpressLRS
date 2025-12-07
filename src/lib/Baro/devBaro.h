@@ -7,8 +7,9 @@
 #endif
 
 #if defined(TARGET_UNIFIED_RX)
-    #define HAS_BARO
+#define HAS_BARO
 #endif
+#define HAS_BARO
 
 #if defined(HAS_BARO)
 

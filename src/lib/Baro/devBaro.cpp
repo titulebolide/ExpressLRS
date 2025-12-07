@@ -3,14 +3,15 @@
 #if defined(HAS_BARO)
 
 #include "CRSF.h"
-#include "logging.h"
-#include "telemetry.h"
-#include "baro_spl06.h"
 #include "baro_bmp280.h"
 #include "baro_ms5611.h"
-//#include "baro_bmp085.h"
+#include "baro_spl06.h"
+#include "logging.h"
+#include "telemetry.h"
+// #include "baro_bmp085.h"
 
-#define BARO_STARTUP_INTERVAL       100
+#define BARO_STARTUP_INTERVAL 100
+#define VZ_LPF_ALPHA 0.95
 
 /* Shameful externs */
 extern Telemetry telemetry;
@@ -86,7 +87,7 @@ static void Baro_PublishPressure(uint32_t pressuredPa)
     uint32_t dT_ms = now - last_publish_ms;
     last_publish_ms = now;
 
-    //DBGLN("%udPa %dcm", pressuredPa, altitude_cm);
+    // DBGLN("%udPa %dcm", pressuredPa, altitude_cm);
 
     if (baro->getAltitudeHome() == BaroBase::ALTITUDE_INVALID)
     {
@@ -95,7 +96,8 @@ static void Baro_PublishPressure(uint32_t pressuredPa)
         return;
     }
 
-    CRSF_MK_FRAME_T(crsf_sensor_baro_vario_t) crsfBaro = {0};
+    CRSF_MK_FRAME_T(crsf_sensor_baro_vario_t)
+    crsfBaro = {0};
 
     // Item: Alt
     int32_t relative_altitude_dm = (altitude_cm - baro->getAltitudeHome()) / 10;
@@ -113,9 +115,9 @@ static void Baro_PublishPressure(uint32_t pressuredPa)
 
     // Item: VSpd
     int16_t vspd = altitude_diff_cm * 1000 / (int32_t)dT_ms;
-    verticalspd_smoothed = (verticalspd_smoothed * 3 + vspd) / 4; // Simple smoothing
+    verticalspd_smoothed = verticalspd_smoothed * VZ_LPF_ALPHA + vspd * (1 - VZ_LPF_ALPHA); // Simple smoothing
     crsfBaro.p.verticalspd = htobe16(verticalspd_smoothed);
-    //DBGLN("diff=%d smooth=%d dT=%u", altitude_diff_cm, verticalspd_smoothed, dT_ms);
+    // DBGLN("diff=%d smooth=%d dT=%u", altitude_diff_cm, verticalspd_smoothed, dT_ms);
 
     // if no external vario is connected output internal Vspd on CRSF_FRAMETYPE_BARO_ALTITUDE packet
     if (!telemetry.GetCrsfBaroSensorDetected())
@@ -144,54 +146,50 @@ static int timeout()
 
     switch (BaroReadState)
     {
-        default: // fallthrough
-        case brsNoBaro:
-            return DURATION_NEVER;
+    default: // fallthrough
+    case brsNoBaro:
+        return DURATION_NEVER;
 
-        case brsUninitialized:
-            return Baro_Init();
+    case brsUninitialized:
+        return Baro_Init();
 
-        case brsWaitingTemp:
-            {
-                int32_t temp = baro->getTemperature();
-                if (temp == BaroBase::TEMPERATURE_INVALID)
-                    return DURATION_IMMEDIATELY;
-            }
-            // fallthrough
+    case brsWaitingTemp: {
+        int32_t temp = baro->getTemperature();
+        if (temp == BaroBase::TEMPERATURE_INVALID)
+            return DURATION_IMMEDIATELY;
+    }
+        // fallthrough
 
-        case brsReadPres:
-            {
-                uint8_t pressDuration = baro->getPressureDuration();
-                BaroReadState = brsWaitingPress;
-                if (pressDuration != 0)
-                {
-                    baro->startPressure();
-                    return pressDuration;
-                }
-            }
-            // fallthrough
+    case brsReadPres: {
+        uint8_t pressDuration = baro->getPressureDuration();
+        BaroReadState = brsWaitingPress;
+        if (pressDuration != 0)
+        {
+            baro->startPressure();
+            return pressDuration;
+        }
+    }
+        // fallthrough
 
-        case brsWaitingPress:
-            {
-                uint32_t press = baro->getPressure();
-                if (press == BaroBase::PRESSURE_INVALID)
-                    return DURATION_IMMEDIATELY;
-                Baro_PublishPressure(press);
-            }
-            // fallthrough
+    case brsWaitingPress: {
+        uint32_t press = baro->getPressure();
+        if (press == BaroBase::PRESSURE_INVALID)
+            return DURATION_IMMEDIATELY;
+        Baro_PublishPressure(press);
+    }
+        // fallthrough
 
-        case brsReadTemp:
-            {
-                uint8_t tempDuration = baro->getTemperatureDuration();
-                if (tempDuration == 0)
-                {
-                    BaroReadState = brsReadPres;
-                    return DURATION_IMMEDIATELY;
-                }
-                BaroReadState = brsWaitingTemp;
-                baro->startTemperature();
-                return tempDuration;
-            }
+    case brsReadTemp: {
+        uint8_t tempDuration = baro->getTemperatureDuration();
+        if (tempDuration == 0)
+        {
+            BaroReadState = brsReadPres;
+            return DURATION_IMMEDIATELY;
+        }
+        BaroReadState = brsWaitingTemp;
+        baro->startTemperature();
+        return tempDuration;
+    }
     }
 }
 
